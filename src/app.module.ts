@@ -42,6 +42,8 @@ import { HoSoNghiemThu, PhieuChamNghiemThu } from './entity/acceptance.entity';
 import { AdjustmentRequestsModule } from './adjustment-requests/adjustment-requests.module';
 import { YeuCauDieuChinhDeTai } from './entity/adjustment-request.entity';
 import { StatisticsModule } from './statistics/statistics.module';
+import { TopicCodesModule } from './topic-codes/topic-codes.module';
+import { LoaiMaDeTai } from './entity/topic-code.entity';
 
 @Module({
   imports: [
@@ -64,6 +66,7 @@ import { StatisticsModule } from './statistics/statistics.module';
     AcceptanceModule,
     AdjustmentRequestsModule,
     StatisticsModule,
+    TopicCodesModule,
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -97,6 +100,7 @@ import { StatisticsModule } from './statistics/statistics.module';
           HoSoNghiemThu,
           PhieuChamNghiemThu,
           YeuCauDieuChinhDeTai,
+          LoaiMaDeTai,
         ],
         synchronize: config.get<string>('DB_SYNCHRONIZE') === 'true',
         options: {

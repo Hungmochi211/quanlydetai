@@ -371,182 +371,199 @@ export class StatisticsService {
         })
       : [];
 
-    const topics = uniqueAssignments.map((assignment) => {
-      const project = assignment.DeTai;
+    const assignmentsByProject = new Map<string, typeof uniqueAssignments>();
+    for (const assignment of uniqueAssignments) {
+      const list = assignmentsByProject.get(assignment.MaDT) || [];
+      list.push(assignment);
+      assignmentsByProject.set(assignment.MaDT, list);
+    }
+
+    const councilOrder = (typeName: string, nghiepVu: string) => {
+      const lower = `${typeName} ${nghiepVu}`.toLowerCase();
+      if (nghiepVu === 'approval' || lower.includes('xét duyệt')) return 1;
+      if (nghiepVu === 'monitoring' || lower.includes('theo dõi')) return 2;
+      if (nghiepVu === 'scoring' || lower.includes('nghiệm thu')) return 3;
+      if (nghiepVu === 'liquidation' || lower.includes('thanh lý')) return 4;
+      return 5;
+    };
+
+    const topics = Array.from(assignmentsByProject.entries()).map(([maDT, projectAssignments]) => {
+      const sortedAssignments = [...projectAssignments].sort((a, b) => {
+        const typeA = a.LoaiHoiDong?.TenLoaiHoiDong || a.HoiDong?.LoaiHoiDong?.TenLoaiHoiDong || '';
+        const nvA = (a.LoaiHoiDong?.NghiepVu || a.HoiDong?.LoaiHoiDong?.NghiepVu || '').toLowerCase();
+        const typeB = b.LoaiHoiDong?.TenLoaiHoiDong || b.HoiDong?.LoaiHoiDong?.TenLoaiHoiDong || '';
+        const nvB = (b.LoaiHoiDong?.NghiepVu || b.HoiDong?.LoaiHoiDong?.NghiepVu || '').toLowerCase();
+        return councilOrder(typeA, nvA) - councilOrder(typeB, nvB);
+      });
+
+      const primaryAssignment = sortedAssignments[0];
+      const project = primaryAssignment.DeTai;
       const projectStatus = (project.TrangThai || '').trim();
       const statusNormalized = projectStatus.toLowerCase();
 
-      const councilTypeName =
-        assignment.LoaiHoiDong?.TenLoaiHoiDong ||
-        assignment.HoiDong?.LoaiHoiDong?.TenLoaiHoiDong ||
-        assignment.HoiDong?.TenHoiDong ||
-        'Hội đồng chuyên môn';
+      const councilTypes = Array.from(
+        new Set(
+          sortedAssignments.map(
+            (a) =>
+              a.LoaiHoiDong?.TenLoaiHoiDong ||
+              a.HoiDong?.LoaiHoiDong?.TenLoaiHoiDong ||
+              a.HoiDong?.TenHoiDong ||
+              'Hội đồng chuyên môn',
+          ),
+        ),
+      );
+      const councilTypeName = councilTypes.join(', ');
 
-      const nghiepVu = (
-        assignment.LoaiHoiDong?.NghiepVu ||
-        assignment.HoiDong?.LoaiHoiDong?.NghiepVu ||
-        ''
-      ).toLowerCase();
+      const businesses = new Set(
+        sortedAssignments.map((a) =>
+          (a.LoaiHoiDong?.NghiepVu || a.HoiDong?.LoaiHoiDong?.NghiepVu || '').toLowerCase(),
+        ),
+      );
+      const hasAcceptanceCouncil =
+        businesses.has('scoring') || councilTypes.some((t) => t.toLowerCase().includes('nghiệm thu'));
+      const hasApprovalCouncil =
+        businesses.has('approval') || councilTypes.some((t) => t.toLowerCase().includes('xét duyệt'));
+      const hasMonitoringCouncil =
+        businesses.has('monitoring') || councilTypes.some((t) => t.toLowerCase().includes('theo dõi'));
+      const hasLiquidationCouncil =
+        businesses.has('liquidation') || councilTypes.some((t) => t.toLowerCase().includes('thanh lý'));
 
-      const councilNameLower = councilTypeName.toLowerCase();
-      const isAcceptanceCouncil = nghiepVu === 'scoring' || councilNameLower.includes('nghiệm thu');
-      const isApprovalCouncil = nghiepVu === 'approval' || councilNameLower.includes('xét duyệt');
-      const isMonitoringCouncil = nghiepVu === 'monitoring' || councilNameLower.includes('theo dõi');
-      const isLiquidationCouncil = nghiepVu === 'liquidation' || councilNameLower.includes('thanh lý');
+      const dossier = dossiers.find((d) => d.MaDT === maDT);
+      const myScore = dossier?.PhieuCham?.find((p) => p.TaiKhoanHoiDong === account);
+      const dossierStatus = (dossier?.TrangThai || '').toLowerCase();
+      const finalResult = (dossier?.KetQuaCuoiCung || '').toLowerCase();
+
+      const myApproval = myApprovals.find(
+        (app) => app.MaDT === maDT && (app.LoaiHoiDong || '').toLowerCase() !== 'thanh lý',
+      );
+      const myLiquidationApproval = myApprovals.find(
+        (app) => app.MaDT === maDT && (app.LoaiHoiDong || '').toLowerCase() === 'thanh lý',
+      );
 
       let status: 'pending' | 'approved' | 'rejected' = 'pending';
-      let statusText = 'Chờ xử lý';
-      let submittedDate = (project.NgayTao || assignment.NgayPhanCong || new Date()).toISOString();
+      let statusText = projectStatus || 'Chờ xử lý';
+      const earliestAssignedAt = sortedAssignments
+        .map((a) => a.NgayPhanCong)
+        .filter((d): d is Date => Boolean(d))
+        .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0];
+
+      let submittedDate = (project.NgayTao || earliestAssignedAt || new Date()).toISOString();
+      if (hasAcceptanceCouncil && dossier?.NgayGui && statusNormalized.includes('nghiệm thu')) {
+        submittedDate = new Date(dossier.NgayGui).toISOString();
+      }
+
       let processedDate: string | null = null;
 
-      if (isAcceptanceCouncil) {
-        const dossier = dossiers.find((d) => d.MaDT === assignment.MaDT);
-        const myScore = dossier?.PhieuCham?.find((p) => p.TaiKhoanHoiDong === account);
-
-        if (dossier?.NgayGui) {
-          submittedDate = new Date(dossier.NgayGui).toISOString();
-        }
-
-        const dossierStatus = (dossier?.TrangThai || '').toLowerCase();
-        const finalResult = (dossier?.KetQuaCuoiCung || '').toLowerCase();
-
-        // 1. Đã hoàn thành nghiệm thu (đạt)
-        if (
-          statusNormalized.includes('đã nghiệm thu') ||
-          dossierStatus === 'đã chốt' ||
-          finalResult === 'đạt'
-        ) {
-          status = 'approved';
-          statusText = 'Đã nghiệm thu';
-          processedDate = dossier?.NgayChot
-            ? new Date(dossier.NgayChot).toISOString()
-            : myScore?.NgayGui
-            ? new Date(myScore.NgayGui).toISOString()
-            : project.NgayKetThuc
-            ? new Date(project.NgayKetThuc).toISOString()
-            : null;
-        }
-        // 2. Không đạt nghiệm thu
-        else if (
-          statusNormalized.includes('không đạt') ||
-          dossierStatus === 'không đạt' ||
-          finalResult === 'không đạt'
-        ) {
-          status = 'rejected';
-          statusText = 'Không đạt';
-          processedDate = dossier?.NgayChot
-            ? new Date(dossier.NgayChot).toISOString()
-            : myScore?.NgayGui
-            ? new Date(myScore.NgayGui).toISOString()
-            : null;
-        }
-        // 3. Đang trong giai đoạn nghiệm thu / đang chấm điểm
-        else if (
-          statusNormalized.includes('đang nghiệm thu') ||
-          dossierStatus === 'đang chấm'
-        ) {
+      // 1. Đã hoàn thành / Đã nghiệm thu / Đã thanh lý
+      if (
+        statusNormalized.includes('đã nghiệm thu') ||
+        statusNormalized === 'hoàn thành' ||
+        dossierStatus === 'đã chốt' ||
+        finalResult === 'đạt'
+      ) {
+        status = 'approved';
+        statusText = statusNormalized === 'hoàn thành' ? 'Hoàn thành' : 'Đã nghiệm thu';
+        processedDate = dossier?.NgayChot
+          ? new Date(dossier.NgayChot).toISOString()
+          : project.NgayKetThuc
+          ? new Date(project.NgayKetThuc).toISOString()
+          : null;
+      } else if (statusNormalized.includes('đã thanh lý')) {
+        status = 'approved';
+        statusText = 'Đã thanh lý';
+        processedDate = myLiquidationApproval?.NgayPhanHoi
+          ? new Date(myLiquidationApproval.NgayPhanHoi).toISOString()
+          : project.NgayKetThuc
+          ? new Date(project.NgayKetThuc).toISOString()
+          : null;
+      }
+      // 2. Không đạt / Từ chối / Hủy
+      else if (
+        statusNormalized.includes('không đạt') ||
+        dossierStatus === 'không đạt' ||
+        finalResult === 'không đạt'
+      ) {
+        status = 'rejected';
+        statusText = 'Không đạt';
+        processedDate = dossier?.NgayChot
+          ? new Date(dossier.NgayChot).toISOString()
+          : myScore?.NgayGui
+          ? new Date(myScore.NgayGui).toISOString()
+          : null;
+      } else if (statusNormalized.includes('từ chối') || statusNormalized.includes('hủy')) {
+        status = 'rejected';
+        statusText = projectStatus || 'Từ chối';
+        processedDate = myApproval?.NgayPhanHoi ? new Date(myApproval.NgayPhanHoi).toISOString() : null;
+      }
+      // 3. Đang ở giai đoạn nghiệm thu (chưa chốt kết quả cuối cùng)
+      else if (
+        statusNormalized.includes('chờ nghiệm thu') ||
+        statusNormalized.includes('đang nghiệm thu') ||
+        dossierStatus === 'đang chấm'
+      ) {
+        status = 'pending';
+        if (hasAcceptanceCouncil) {
           if (myScore && myScore.TrangThai === 'Đã gửi') {
-            status = 'approved';
-            statusText = 'Đang nghiệm thu';
-            processedDate = myScore.NgayGui ? new Date(myScore.NgayGui).toISOString() : null;
+            statusText = 'Đang nghiệm thu (Đã chấm)';
           } else {
-            status = 'pending';
             statusText = 'Chờ chấm điểm';
-            processedDate = null;
-          }
-        }
-        // 4. Chờ nghiệm thu / hồ sơ nháp
-        else {
-          status = 'pending';
-          statusText = 'Chờ nghiệm thu';
-          processedDate = null;
-        }
-      } else if (isApprovalCouncil) {
-        const myApproval = myApprovals.find((app) => app.MaDT === assignment.MaDT);
-        if (myApproval) {
-          if (myApproval.TrangThai === 'Đã phê duyệt') {
-            status = 'approved';
-            statusText = 'Đã phê duyệt';
-            processedDate = myApproval.NgayPhanHoi ? new Date(myApproval.NgayPhanHoi).toISOString() : null;
-          } else if (myApproval.TrangThai === 'Từ chối') {
-            status = 'rejected';
-            statusText = 'Từ chối';
-            processedDate = myApproval.NgayPhanHoi ? new Date(myApproval.NgayPhanHoi).toISOString() : null;
-          } else {
-            status = 'pending';
-            statusText = 'Chờ phê duyệt';
-            processedDate = null;
           }
         } else {
-          if (statusNormalized.includes('từ chối') || statusNormalized.includes('hủy')) {
-            status = 'rejected';
-            statusText = 'Từ chối';
-          } else if (
-            statusNormalized.includes('phê duyệt') ||
-            statusNormalized.includes('đang thực hiện') ||
-            statusNormalized.includes('nghiệm thu') ||
-            statusNormalized.includes('thanh lý')
-          ) {
-            status = 'approved';
-            statusText = 'Đã phê duyệt';
-            processedDate = project.NgayXetDuyet ? new Date(project.NgayXetDuyet).toISOString() : null;
-          } else {
-            status = 'pending';
-            statusText = 'Chờ phê duyệt';
-          }
+          statusText = projectStatus || 'Đang nghiệm thu';
         }
-      } else if (isMonitoringCouncil) {
-        if (
-          statusNormalized.includes('hoàn thành') ||
-          statusNormalized.includes('đã nghiệm thu') ||
-          statusNormalized.includes('thanh lý')
-        ) {
-          status = 'approved';
-          statusText = 'Hoàn thành';
-          processedDate = project.NgayKetThuc ? new Date(project.NgayKetThuc).toISOString() : null;
-        } else {
+        processedDate = null;
+      }
+      // 4. Đang ở giai đoạn thanh lý
+      else if (statusNormalized.includes('thanh lý') && hasLiquidationCouncil) {
+        status = 'pending';
+        statusText = 'Chờ thanh lý';
+        processedDate = null;
+      }
+      // 5. Đang chờ xét duyệt
+      else if (statusNormalized.includes('chờ phê duyệt') || statusNormalized.includes('chờ xét duyệt')) {
+        status = 'pending';
+        statusText = 'Chờ phê duyệt';
+        processedDate = null;
+      }
+      // 6. Đã phê duyệt / Đang thực hiện
+      else if (
+        statusNormalized.includes('đã phê duyệt') ||
+        statusNormalized.includes('bắt đầu') ||
+        statusNormalized.includes('đang thực hiện')
+      ) {
+        if (hasMonitoringCouncil) {
           status = 'pending';
           statusText = 'Đang theo dõi';
-        }
-      } else if (isLiquidationCouncil) {
-        if (statusNormalized.includes('đã thanh lý')) {
+          processedDate = null;
+        } else if (hasApprovalCouncil && !hasAcceptanceCouncil) {
           status = 'approved';
-          statusText = 'Đã thanh lý';
-          processedDate = project.NgayKetThuc ? new Date(project.NgayKetThuc).toISOString() : null;
+          statusText = 'Đã phê duyệt';
+          processedDate = myApproval?.NgayPhanHoi
+            ? new Date(myApproval.NgayPhanHoi).toISOString()
+            : project.NgayXetDuyet
+            ? new Date(project.NgayXetDuyet).toISOString()
+            : null;
         } else {
           status = 'pending';
-          statusText = 'Chờ thanh lý';
+          statusText = hasAcceptanceCouncil ? 'Chờ nghiệm thu' : projectStatus || 'Đang thực hiện';
+          processedDate = null;
         }
-      } else {
-        // Fallback chung
-        if (
-          statusNormalized.includes('từ chối') ||
-          statusNormalized.includes('không đạt') ||
-          statusNormalized.includes('hủy')
-        ) {
-          status = 'rejected';
-          statusText = projectStatus || 'Từ chối';
-        } else if (
-          statusNormalized.includes('đã') ||
-          statusNormalized.includes('hoàn thành') ||
-          statusNormalized.includes('đạt')
-        ) {
-          status = 'approved';
-          statusText = projectStatus || 'Đã xử lý';
-          processedDate = project.NgayKetThuc ? new Date(project.NgayKetThuc).toISOString() : null;
-        } else {
-          status = 'pending';
-          statusText = projectStatus || 'Chờ xử lý';
-        }
+      }
+      // 7. Fallback chung
+      else {
+        status = 'pending';
+        statusText = projectStatus || 'Chờ xử lý';
+        processedDate = null;
       }
 
       return {
         id: project.MaDT,
-        uniqueKey: `${project.MaDT}_${assignment.MaHoiDong}`,
+        uniqueKey: project.MaDT,
         topicName: project.TenDT,
         status,
         statusText,
         councilTypeName,
+        councilTypes,
         submittedDate,
         processedDate,
       };

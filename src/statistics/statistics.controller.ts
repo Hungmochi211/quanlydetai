@@ -13,6 +13,12 @@ import { StatisticsService } from './statistics.service';
 export class StatisticsController {
   constructor(private readonly statisticsService: StatisticsService) {}
 
+  @Get('departments')
+  @UseGuards(AdminGuard)
+  departments() {
+    return this.statisticsService.getDepartments();
+  }
+
   @Get('overview')
   @UseGuards(AdminGuard)
   overview(@Query() query: StatisticsQueryDto) {

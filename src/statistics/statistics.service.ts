@@ -30,8 +30,35 @@ export class StatisticsService {
     @InjectRepository(PhieuChamNghiemThu) private readonly scoreRepository: Repository<PhieuChamNghiemThu>,
   ) {}
 
-  private applyFilters(builder: SelectQueryBuilder<DeTai>, query: StatisticsQueryDto) {
-    if (query.departmentId?.trim()) builder.andWhere('project.Khoa = :department', { department: query.departmentId.trim() });
+  async getDepartments(): Promise<Array<{ value: string; label: string }>> {
+    const faculties = await this.facultyRepository.find({ order: { TenPhanLoai: 'ASC' } });
+    return faculties.map((faculty) => ({
+      value: String(faculty.idPhanLoai),
+      label: faculty.TenPhanLoai,
+    }));
+  }
+
+  private async resolveDepartmentFilterValues(departmentId?: string): Promise<string[] | undefined> {
+    const trimmed = departmentId?.trim();
+    if (!trimmed) return undefined;
+    const values = new Set<string>([trimmed]);
+    const numericId = Number(trimmed);
+    if (Number.isInteger(numericId) && numericId > 0) {
+      const faculty = await this.facultyRepository.findOneBy({ idPhanLoai: numericId });
+      if (faculty?.TenPhanLoai) values.add(faculty.TenPhanLoai);
+    } else {
+      const faculties = await this.facultyRepository.findBy({ TenPhanLoai: trimmed });
+      faculties.forEach((faculty) => values.add(String(faculty.idPhanLoai)));
+    }
+    return [...values];
+  }
+
+  private applyFilters(builder: SelectQueryBuilder<DeTai>, query: StatisticsQueryDto, departmentValues?: string[]) {
+    if (departmentValues?.length) {
+      builder.andWhere('project.Khoa IN (:...departmentValues)', { departmentValues });
+    } else if (query.departmentId?.trim()) {
+      builder.andWhere('project.Khoa = :department', { department: query.departmentId.trim() });
+    }
     if (query.academicYear?.trim()) {
       const startYear = Number(query.academicYear.slice(0, 4));
       if (Number.isInteger(startYear)) builder.andWhere('YEAR(project.NgayTao) = :startYear', { startYear });
@@ -43,7 +70,8 @@ export class StatisticsService {
     const builder = this.projectRepository.createQueryBuilder('project').select([
       'project.MaDT', 'project.TenDT', 'project.Khoa', 'project.TrangThai', 'project.TienDo', 'project.NgayKetThuc', 'project.NgayTao',
     ]);
-    const topics = await this.applyFilters(builder, query).orderBy('project.NgayTao', 'DESC').getMany();
+    const departmentValues = await this.resolveDepartmentFilterValues(query.departmentId);
+    const topics = await this.applyFilters(builder, query, departmentValues).orderBy('project.NgayTao', 'DESC').getMany();
     return this.withFacultyNames(topics);
   }
 

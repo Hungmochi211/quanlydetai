@@ -332,8 +332,6 @@ export class ProjectService {
       .select([
         'project.MaDT', 'project.TenDT', 'project.ChuyenNganh', 'project.Khoa',
         'project.PhanLoai', 'project.TrangThai', 'project.TienDo',
-        // SQL Server requires every ORDER BY column to be selected when TypeORM
-        // adds DISTINCT for pagination over the member joins.
         'project.NgayTao', 'project.NgayBatDau', 'project.NgayKetThuc', 'project.NgayXetDuyet', 'project.MoTa',
         'advisor.idNguoiHD', 'advisor.TaiKhoan', 'advisorUser.TaiKhoan', 'advisorUser.TenDayDu',
         'member.idTV', 'member.TaiKhoan', 'member.VaiTroDT', 'memberUser.TaiKhoan', 'memberUser.TenDayDu',

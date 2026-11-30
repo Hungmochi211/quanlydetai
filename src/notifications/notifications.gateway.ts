@@ -1,40 +1,59 @@
 import {
   WebSocketGateway,
-  SubscribeMessage,
-  MessageBody,
   WebSocketServer,
-  ConnectedSocket,
+  OnGatewayConnection,
+  OnGatewayDisconnect,
 } from '@nestjs/websockets';
-import { NotificationsService } from './notifications.service';
-import { NotificationDto } from '../dto/notificationDto';
+import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
-import { Post, Controller } from '@nestjs/common';
+import { ThongBao } from 'src/entity/notification.entity';
 
-@Controller('notifi')
-@WebSocketGateway({ namespace: 'notifications', cors: { orgin: '*' } })
-export class NotificationsGateway {
+@WebSocketGateway({ namespace: 'notifications', cors: { origin: '*' } })
+export class NotificationsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server!: Server;
 
-  //kiem tra user dang nhap
-  handleConnection(client: Socket) {
-    console.log('Người dùng đã kết nối', client.id);
+  constructor(private readonly jwtService: JwtService) {}
+
+  async handleConnection(client: Socket) {
+    const token = this.extractToken(client);
+    if (!token) {
+      client.disconnect();
+      return;
+    }
+    try {
+      const payload = await this.jwtService.verifyAsync<{ TaiKhoan?: string }>(token);
+      if (!payload?.TaiKhoan) {
+        client.disconnect();
+        return;
+      }
+      client.data.taiKhoan = payload.TaiKhoan;
+      await client.join(payload.TaiKhoan);
+    } catch {
+      client.disconnect();
+    }
   }
 
   handleDisconnect(client: Socket) {
-    console.log('Người dùng đã ngắt kết nối', client.id);
+    // Socket.IO tự động rời khỏi các room khi ngắt kết nối.
+    void client;
   }
 
-  @SubscribeMessage('join')
-  handleJoin(
-    @MessageBody() TaiKhoan: string,
-    @ConnectedSocket() client: Socket,
-  ) {
-    client.join(TaiKhoan);
+  sendNotification(taiKhoan: string, payload: ThongBao) {
+    if (!this.server || !taiKhoan) return;
+    this.server.to(taiKhoan).emit('notification:new', payload);
   }
 
-  //Gui thong bao
-  sendNotification(TaiKhoan: string, NoiDung: any) {
-    this.server.to(TaiKhoan).emit(`Thông báo tới ${TaiKhoan}`, NoiDung);
+  private extractToken(client: Socket): string | undefined {
+    const authToken = client.handshake.auth?.token;
+    if (typeof authToken === 'string' && authToken.trim()) {
+      return authToken.replace(/^Bearer\s+/i, '').trim();
+    }
+    const headerAuth = client.handshake.headers?.authorization;
+    if (typeof headerAuth === 'string') {
+      const [type, token] = headerAuth.split(' ');
+      if (type === 'Bearer' && token) return token.trim();
+    }
+    return undefined;
   }
 }

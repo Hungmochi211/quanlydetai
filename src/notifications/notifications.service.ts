@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { ThongBao } from 'src/entity/notification.entity';
 import { In, Repository } from 'typeorm';
 import { NguoiDung } from 'src/entity/user.entity';
+import { NotificationsGateway } from './notifications.gateway';
 
 @Injectable()
 export class NotificationsService {
@@ -13,6 +14,8 @@ export class NotificationsService {
 
     @InjectRepository(NguoiDung)
     private userRes: Repository<NguoiDung>,
+
+    private readonly notificationsGateway: NotificationsGateway,
   ) { }
 
   async create(user: any, createNotificationDto: NotificationDto) {
@@ -46,6 +49,7 @@ export class NotificationsService {
     });
 
     const saveNoti = await this.TBRes.save(notifi);
+    this.notificationsGateway.sendNotification(saveNoti.TkNguoiNhan, saveNoti);
     return saveNoti;
   }
 

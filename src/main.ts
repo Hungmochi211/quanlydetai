@@ -17,10 +17,9 @@ async function bootstrap() {
   app.useGlobalPipes(new ValidationPipe({ transform: true }));
   app.enableCors();
   const config = new DocumentBuilder()
-    .setTitle('Cats example')
-    .setDescription('The cats API description')
+    .setTitle('QLDTKH API')
+    .setDescription('Tài liệu REST API cho hệ thống Quản lý đề tài Nghiên cứu khoa học')
     .setVersion('1.0')
-    .addTag('cats')
     .addBearerAuth()
     .build();
   const documentFactoryApp = () => SwaggerModule.createDocument(app, config);

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { AuthCotroller } from './auth.controller';
 import { UserModule } from 'src/user/user.module';
@@ -11,7 +11,7 @@ import { AuthGuard } from './auth.guard';
 @Module({
   imports: [
     TypeOrmModule.forFeature([NguoiDung]),
-    UserModule,
+    forwardRef(() => UserModule),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import {
@@ -13,6 +13,8 @@ import { ThanhVienDT } from 'src/entity/pjmem.entity';
 import { MocDeTai } from 'src/entity/progress.entity';
 import { TaiLieu } from 'src/entity/document.entity';
 import { NguoiDung } from 'src/entity/user.entity';
+import { ChuyenNganh } from 'src/entity/spec.entity';
+import { PhanLoai } from 'src/entity/speclist.entity';
 import { NotificationsService } from 'src/notifications/notifications.service';
 
 const ADJUSTABLE_PROJECT_STATUSES = ['Đã phê duyệt', 'Bắt đầu', 'Đang thực hiện'];
@@ -33,6 +35,12 @@ export class AdjustmentRequestsService {
     @InjectRepository(NguoiDung)
     private readonly userRepository: Repository<NguoiDung>,
     private readonly notificationsService: NotificationsService,
+    @Optional()
+    @InjectRepository(ChuyenNganh)
+    private readonly khoaRepository?: Repository<ChuyenNganh>,
+    @Optional()
+    @InjectRepository(PhanLoai)
+    private readonly chuyenNganhRepository?: Repository<PhanLoai>,
   ) {}
 
   async create(maDT: string, dto: CreateAdjustmentRequestDto, taiKhoan: string) {
@@ -166,6 +174,54 @@ export class AdjustmentRequestsService {
         const value = projectChanges[field];
         if (value !== undefined) project[field] = value.trim() as never;
       }
+
+      // Chuẩn hóa và kiểm tra tính nhất quán Khoa (DeTai.ChuyenNganh) <-> Chuyên ngành (DeTai.Khoa)
+      if (this.khoaRepository && projectChanges.ChuyenNganh !== undefined) {
+        const rawKhoa = projectChanges.ChuyenNganh.trim();
+        const allKhoas = await this.khoaRepository.find();
+        const matchedKhoa = allKhoas.find(
+          (k) =>
+            String(k.idChuyenNganh).trim() === rawKhoa
+            || this.normalize(k.TenChuyenNganh || '') === this.normalize(rawKhoa),
+        );
+        if (!matchedKhoa && allKhoas.length > 0) {
+          throw new BadRequestException(`Không tìm thấy khoa hợp lệ: "${rawKhoa}"`);
+        }
+        if (matchedKhoa) {
+          project.ChuyenNganh = String(matchedKhoa.idChuyenNganh).trim();
+        }
+      }
+
+      if (this.chuyenNganhRepository && (projectChanges.Khoa !== undefined || projectChanges.ChuyenNganh !== undefined)) {
+        const allChuyenNganhs = await this.chuyenNganhRepository.find();
+        if (allChuyenNganhs.length > 0) {
+          const activeKhoaId = String(project.ChuyenNganh || '').trim();
+          const rawCN = (projectChanges.Khoa ?? project.Khoa ?? '').toString().trim();
+          if (rawCN) {
+            const matchedInKhoa = allChuyenNganhs.find(
+              (cn) =>
+                String(cn.idChuyenNganh).trim() === activeKhoaId
+                && (String(cn.idPhanLoai).trim() === rawCN
+                  || this.normalize(cn.TenPhanLoai || '') === this.normalize(rawCN)),
+            );
+            const matchedAny = matchedInKhoa || allChuyenNganhs.find(
+              (cn) =>
+                String(cn.idPhanLoai).trim() === rawCN
+                || this.normalize(cn.TenPhanLoai || '') === this.normalize(rawCN),
+            );
+            if (projectChanges.Khoa !== undefined && !matchedAny) {
+              throw new BadRequestException(`Không tìm thấy chuyên ngành hợp lệ: "${rawCN}"`);
+            }
+            if (matchedAny) {
+              if (activeKhoaId && String(matchedAny.idChuyenNganh).trim() !== activeKhoaId) {
+                throw new BadRequestException('Chuyên ngành được chọn không thuộc Khoa của đề tài');
+              }
+              project.Khoa = String(matchedAny.idPhanLoai).trim();
+            }
+          }
+        }
+      }
+
       await this.projectRepository.save(project);
       applied.push('nội dung nghiên cứu');
     }

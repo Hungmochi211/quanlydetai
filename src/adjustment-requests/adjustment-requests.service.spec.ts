@@ -249,4 +249,73 @@ describe('AdjustmentRequestsService - Phiếu yêu cầu điều chỉnh đề t
     expect(applied.DaApDung).toBe(true);
     expect(project.MoTa).toBe('Mô tả mới nâng cao');
   });
+
+  it('TC-13.4: Chuẩn hóa đúng mã Khoa (DeTai.ChuyenNganh) và mã Chuyên ngành (DeTai.Khoa), chặn cặp Khoa - Chuyên ngành lệch nhau', async () => {
+    const khoaRepo = {
+      find: jest.fn(async () => [
+        { idChuyenNganh: '7480201', TenChuyenNganh: 'Công nghệ thông tin' },
+        { idChuyenNganh: '7640101', TenChuyenNganh: 'Thú y' },
+      ]),
+    };
+    const chuyenNganhRepo = {
+      find: jest.fn(async () => [
+        { idPhanLoai: 14, TenPhanLoai: 'Công nghệ thông tin', idChuyenNganh: '7480201' },
+        { idPhanLoai: 15, TenPhanLoai: 'Công nghệ phần mềm', idChuyenNganh: '7480201' },
+        { idPhanLoai: 30, TenPhanLoai: 'Dược lý thú y', idChuyenNganh: '7640101' },
+      ]),
+    };
+
+    const serviceWithSpec = new AdjustmentRequestsService(
+      (service as any).requestRepository,
+      (service as any).projectRepository,
+      (service as any).memberRepository,
+      (service as any).milestoneRepository,
+      (service as any).documentRepository,
+      (service as any).userRepository,
+      (service as any).notificationsService,
+      khoaRepo as any,
+      chuyenNganhRepo as any,
+    );
+
+    const created = await serviceWithSpec.create(
+      'SV2026-001',
+      {
+        NhomDieuChinh: ['Nội dung nghiên cứu: Khoa | Nội dung nghiên cứu: Chuyên ngành'],
+        ThongTinHienTai: 'Khoa: Công nghệ thông tin\nChuyên ngành: Công nghệ thông tin',
+        NoiDungDeNghi: 'Khoa: Công nghệ thông tin\nChuyên ngành: Công nghệ phần mềm',
+        LyDo: 'Điều chỉnh định hướng chuyên sâu',
+      },
+      'leader01',
+    );
+    await serviceWithSpec.review(created.Id, { decision: 'accepted' }, 'admin01');
+
+    // Chặn nếu Admin chọn Khoa Thú y (7640101) nhưng Chuyên ngành lại là Công nghệ phần mềm (thuộc 7480201)
+    await expect(
+      serviceWithSpec.apply(
+        created.Id,
+        {
+          ThongTinDeTai: {
+            ChuyenNganh: 'Thú y',
+            Khoa: 'Công nghệ phần mềm',
+          },
+        },
+        'admin01',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    // Áp dụng hợp lệ (dù gửi tên hiển thị hay mã ID đều được chuẩn hóa về mã ID chuẩn)
+    await serviceWithSpec.apply(
+      created.Id,
+      {
+        ThongTinDeTai: {
+          ChuyenNganh: 'Công nghệ thông tin',
+          Khoa: 'Công nghệ phần mềm',
+        },
+      },
+      'admin01',
+    );
+
+    expect(project.ChuyenNganh).toBe('7480201');
+    expect(project.Khoa).toBe('15');
+  });
 });

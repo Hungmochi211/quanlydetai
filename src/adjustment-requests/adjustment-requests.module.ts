@@ -8,12 +8,23 @@ import { ThanhVienDT } from 'src/entity/pjmem.entity';
 import { MocDeTai } from 'src/entity/progress.entity';
 import { TaiLieu } from 'src/entity/document.entity';
 import { NguoiDung } from 'src/entity/user.entity';
+import { ChuyenNganh } from 'src/entity/spec.entity';
+import { PhanLoai } from 'src/entity/speclist.entity';
 import { AdjustmentRequestsController } from './adjustment-requests.controller';
 import { AdjustmentRequestsService } from './adjustment-requests.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([YeuCauDieuChinhDeTai, DeTai, ThanhVienDT, MocDeTai, TaiLieu, NguoiDung]),
+    TypeOrmModule.forFeature([
+      YeuCauDieuChinhDeTai,
+      DeTai,
+      ThanhVienDT,
+      MocDeTai,
+      TaiLieu,
+      NguoiDung,
+      ChuyenNganh,
+      PhanLoai,
+    ]),
     AuthModule,
     NotificationsModule,
   ],
